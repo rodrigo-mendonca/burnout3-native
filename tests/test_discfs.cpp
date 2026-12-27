@@ -932,6 +932,14 @@ TEST(language_table_in_us_ids) {
     for (std::uint32_t k = 0; k < L::kUsGlobalCount; ++k) all = all && i25::at(out, k) == us[k];
     CHECK(all && out[8] == (L::kUsGlobalCount & 0xFF) && out.size() == i25::table(pal).size());
     CHECK(i25::at(out, 2870) == "s2870" && i25::at(out, 2871) == "s2871" && i25::at(out, 4005) == "s4005");
+    // a fan translation of a European disc, that string translated too (its stem is the translated "DISCONNECTED"'s)
+    std::vector<std::string> fan = pal;
+    fan[L::kPalDisconnected] = "DESCONECTADO", fan[L::kPalInserted] = "DESCONECTAR";
+    CHECK(L::us_order(i25::table(fan), L::kUsGlobalCount, out));
+    CHECK(i25::at(out, 2869) == "DESCONECTADO" && i25::at(out, 2870) == "s2870" && i25::at(out, 2871) == "s2871" && i25::at(out, 4005) == "s4005");
+    fan[L::kPalDisconnected] = fan[L::kPalInserted] = "";   // (two empty strings have no stem)
+    out.clear();
+    CHECK(!L::us_order(i25::table(fan), L::kUsGlobalCount, out) && out.empty());
     // a table already in the US ids: as it is
     const std::vector<std::uint8_t> same = i25::table(us);
     CHECK(L::us_order(same, L::kUsGlobalCount, out) && out == same);

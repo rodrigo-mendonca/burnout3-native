@@ -59,9 +59,11 @@ inline bool supported(const std::string& code) { return code != "JA"; }
 // offsets of the UTF-16 strings from +0x0C's position. Every European table seen (FR GE IT SP DU SW and the UK English,
 // SLES-52584 / 52585) has the US table's 4006 strings and one more, kPalInserted ("DISCONNECT"), before the US game's
 // 2871: the US id k is their k below it, k + 1 from it. `out`: the same file with its count the US one and its offsets
-// in the US order (the strings where they are). False (out untouched): another layout -- a table of the US count is
+// in the US order (the strings where they are). A fan translation of a European disc may have translated that string
+// too: it is known by its stem, the one of kPalDisconnected ("DISCONNECTED", two before it; Brazilian Portuguese:
+// "DESCONECTADO" / "DESCONECTAR"). False (out untouched): another layout -- a table of the US count is
 // already in the US ids (out = it), any other is left as it is
-constexpr std::uint32_t kUsGlobalCount = 4006, kPalInserted = 2871;
+constexpr std::uint32_t kUsGlobalCount = 4006, kPalInserted = 2871, kPalDisconnected = 2869;
 inline bool us_order(const std::vector<std::uint8_t>& pal, std::uint32_t us_count, std::vector<std::uint8_t>& out) {
     auto u32 = [&](std::size_t o) {
         return std::uint32_t(pal[o]) | std::uint32_t(pal[o + 1]) << 8 | std::uint32_t(pal[o + 2]) << 16 | std::uint32_t(pal[o + 3]) << 24;
@@ -71,12 +73,18 @@ inline bool us_order(const std::vector<std::uint8_t>& pal, std::uint32_t us_coun
     if (table < 0x10 || std::uint64_t(table) + 4ull * n > pal.size()) return false;
     if (n == us_count) { out = pal; return true; }
     if (us_count != kUsGlobalCount || n != us_count + 1) return false;
-    {   // (the inserted string is the untranslated "DISCONNECT" in every one: else another layout, left as it is)
-        const std::size_t at = u32(table + 4 * std::size_t(kPalInserted));
+    {   // (the inserted string is the untranslated "DISCONNECT" on every retail disc, and on a translated one it begins as
+        // the translated "DISCONNECTED" does: else another layout, left as it is)
+        const std::size_t at = u32(table + 4 * std::size_t(kPalInserted)), ed = u32(table + 4 * std::size_t(kPalDisconnected));
         static const char kWord[] = "DISCONNECT";
-        if (at + 2 * sizeof kWord > pal.size()) return false;
-        for (std::size_t i = 0; i < sizeof kWord; ++i)   // (its UTF-16 and the terminator)
-            if (pal[at + 2 * i] != std::uint8_t(kWord[i]) || pal[at + 2 * i + 1] != 0) return false;
+        bool retail = at + 2 * sizeof kWord <= pal.size();
+        for (std::size_t i = 0; retail && i < sizeof kWord; ++i)   // (its UTF-16 and the terminator)
+            retail = pal[at + 2 * i] == std::uint8_t(kWord[i]) && pal[at + 2 * i + 1] == 0;
+        constexpr std::size_t kStem = 6;   // letters in common
+        bool translated = at != ed && at + 2 * kStem <= pal.size() && ed + 2 * kStem <= pal.size();
+        for (std::size_t i = 0; translated && i < kStem; ++i)
+            translated = (pal[at + 2 * i] || pal[at + 2 * i + 1]) && pal[at + 2 * i] == pal[ed + 2 * i] && pal[at + 2 * i + 1] == pal[ed + 2 * i + 1];
+        if (!retail && !translated) return false;
     }
     out = pal;
     auto put = [&](std::size_t o, std::uint32_t v) { for (int k = 0; k < 4; ++k) out[o + std::size_t(k)] = std::uint8_t(v >> (8 * k)); };
