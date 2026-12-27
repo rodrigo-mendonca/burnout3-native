@@ -120,6 +120,7 @@
 #include "sampler.h"   // slowcpu (B3_SAMPLE)
 #include "b3host/call.h"
 #include "b3host/native_backend.h"
+#include "b3asset/eu_program.h"
 #include "b3port/game_program.h"   // ghvariant: the programs accepted
 #include "b3asset/discfs.h"
 #include "b3asset/language.h"   // 1.0.1: language packs
@@ -1750,7 +1751,7 @@ int main(int argc, char** argv) {
             std::vector<std::uint8_t> d;
             b3asset::disc::read_file(elf, d);
             std::string err;
-            const b3port::KnownProgram* known = b3port::known_program(d.size(), b3host::fnv1a64(d.data(), d.size()));   // ghvariant
+            const b3port::KnownProgram* known = b3asset::eu_program::accepted(d, b3host::fnv1a64(d.data(), d.size()));   // ghvariant
             if (!known) {
                 std::fprintf(stderr, "native_play: %s is not the retail SLUS_210.50 (size %zu)\n", elf.c_str(), d.size());
                 const std::string chd = b3asset::disc::image_error(game);   // chd1: a CHD that cannot be read: why
@@ -1764,7 +1765,9 @@ int main(int argc, char** argv) {
                                                                    "needs that disc's files.", exe_dir);
                 return 2;
             }
-            if (!known->retail)
+            if (known == &b3asset::eu_program::kConverted)
+                std::printf("native_play: %s: %s\n", elf.c_str(), known->name);
+            else if (!known->retail)
                 std::printf("native_play: %s: %s (accepted: the port runs the retail code; the patch changes only names and code it "
                             "never runs, b3port/game_program.h)\n", elf.c_str(), known->name);
             if (!nb->load_elf_bytes(d, elf, err)) { std::fprintf(stderr, "native_play: ELF: %s\n", err.c_str()); return 2; }

@@ -13,6 +13,11 @@
 // version suffixes are not part of them; files may be up to 4 GB (several extents too: ISO 9660 level 3), images any
 // size (64-bit offsets).
 //
+// The European disc (SLES-52584: SLES_525.84 in its root and no SLUS_210.50) also has, for every function here, the three
+// files the US disc has under other names: SLUS_210.50 (its program in the US layout, b3asset/eu_program.h),
+// DATA/GLOBALUS.BIN and DATA/HEADUS.BIN (its English text, the table in the US ids: b3asset/language.h us_order). They
+// are made in memory from the disc's own files, once per process; nothing is written.
+//
 // The image is opened once per process (its directory tree read at that time) and stays open; reads take positioned
 // reads (pread / ReadFile at an offset), so any thread may read any file at the same time (a CHD: one hunk decompressed
 // at a time under the image's lock, other threads' reads in between).

@@ -22,19 +22,24 @@ places that do. You play from your own copy of the disc. The port reads your cop
 
 ### Your own copy of the game
 
-**Burnout 3: Takedown for PlayStation 2, the US release (NTSC-U, SLUS-21050).** Other regions and versions do not
-work. The launcher checks the game program on your disc and tells you if it is a different one.
+**Burnout 3: Takedown for PlayStation 2, the US release (NTSC-U, SLUS-21050).** The launcher checks the game program on
+your disc and tells you if it is a different one.
+
+**The European release with English, Spanish, Dutch and Swedish (PAL, SLES-52584)** works too, fan translations of it
+included. The port runs the US game with that disc's data, so it plays at the US game's 60 Hz, in English until you
+choose another language (below: IMPORT LANGUAGES can read the same disc). The other European release (SLES-52585) and
+other regions do not work as the game's disc.
 
 You can give the port the game in either of two forms:
 
 - **a disc image** of your disc: an `.iso` file, a raw `.bin`, or a `.chd` (as `chdman` makes it from either). It is
   read in place and nothing is unpacked.
-- **a folder** with every file and folder of the disc copied into it: `SYSTEM.CNF`, `SLUS_210.50`, `DATA`, `TRACKS`,
-  `PVEH`, `SOUND`, `OVID` and the rest.
+- **a folder** with every file and folder of the disc copied into it: `SYSTEM.CNF`, `SLUS_210.50` (the European disc:
+  `SLES_525.84`), `DATA`, `TRACKS`, `PVEH`, `SOUND`, `OVID` and the rest.
 
 Section 2 shows how to make either one from your disc.
 
-**Other languages.** The game runs from the US disc, in English. If you also own a European copy (PAL), the launcher's
+**Other languages.** The game runs in English. If you also own a European copy (PAL), the launcher's
 **Settings > GAME > LANGUAGE AND UNITS > IMPORT LANGUAGES** copies its languages once (French, German, Italian, Spanish, Dutch, Swedish
 or UK English, whichever your disc has; two small files each), and **LANGUAGE** then switches the game's menus,
 messages and hints to one of them, from the next start. The launcher and the port's own SETTINGS page follow the same choice (a few live status lines stay in English). English
@@ -1348,7 +1353,7 @@ is ever sent anywhere by itself: you send the report yourself.
 | Problem | What to do |
 |---|---|
 | **The game window closes at once, or there is no picture.** | Most often, the graphics driver has no Vulkan. **Windows:** install the newest driver from your graphics card maker's own website. **Linux:** check with `vulkaninfo --summary` (from the `vulkan-tools` package). To install the loader and the open drivers, use `sudo apt install libvulkan1 mesa-vulkan-drivers` (Ubuntu, Debian, Mint), `sudo dnf install vulkan-loader mesa-vulkan-drivers` (Fedora), or `sudo pacman -S vulkan-icd-loader vulkan-radeon` (Arch; `vulkan-intel` for Intel, `nvidia-utils` for NVIDIA). NVIDIA cards need NVIDIA's own driver: the open "nouveau" driver is too slow or has no Vulkan. Then make a bug report from the launcher. |
-| **"SLUS_210.50 is not the US Burnout 3: Takedown program"** | Your disc is another region or version (or the copy is damaged). The port runs only the US disc, SLUS-21050. A copy of its program patched for a community online server is accepted too: the port runs the same game with it (online play is not in the port). |
+| **"SLUS_210.50 is not the US Burnout 3: Takedown program"** | Your disc is another region or version (or the copy is damaged). The port runs the US disc, SLUS-21050, and the European SLES-52584. A copy of its program patched for a community online server is accepted too: the port runs the same game with it (online play is not in the port). |
 | **"Not the game's folder: no ..." or "Not a disc image"** | The launcher did not find the game's files where you pointed it. Choose the folder that directly holds `SLUS_210.50`, `DATA`, `TRACKS` and the rest, or the `.iso` file itself. If the game is one folder further down, the launcher says where. |
 | **"The disc image is incomplete"** | The image was cut short. Make it again (section 2). |
 | **Windows: "The renderer ... b3render.dll was found, but Windows could not start it (error 1114)"** | Another program's DLL failed to start inside the game: most often an overlay, recorder, performance monitor or security tool that puts itself into games, or a `.dll` file added to the game folder. Close such programs (or exclude `native_play.exe` from them), keep only the files from the download in the game folder, and try again. The run log (Logs, above) lists the DLLs involved: attach the bug report. |

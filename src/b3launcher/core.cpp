@@ -1,5 +1,6 @@
 // core.cpp -- see core.h
 #include "core.h"
+#include "b3asset/eu_program.h"
 #include "b3port/game_program.h"   // ghvariant: the programs accepted
 #include "b3port/fileio.h"   // fsrobust
 #include "b3port/user_dir.h"   // portable mode: folders inside the install kept relative to it
@@ -246,9 +247,10 @@ std::string game_data_warning(const fs::path& dir, bool image) {
     const fs::path prog = b3asset::disc::resolve_ci(dir, "SLUS_210.50");
     const std::int64_t size = prog.empty() ? -1 : b3asset::disc::file_size(prog);
     std::vector<std::uint8_t> d;
-    // ghvariant: the retail program or a known variant of it (b3port/game_program.h)
+    // ghvariant: the retail program or a known variant of it (b3port/game_program.h), or the European disc's, which
+    // discfs.h gives in the US layout (b3asset/eu_program.h)
     if (size != std::int64_t(kProgramSize) || !b3asset::disc::read_file(prog, d) || d.size() != kProgramSize ||
-        !b3port::known_program(d.size(), fnv1a64(d)))
+        !b3asset::eu_program::accepted(d, fnv1a64(d)))
         return "SLUS_210.50 is not the US Burnout 3: Takedown program (another version or region, or a damaged copy): the "
                "port runs only the NTSC-U disc (SLUS-21050).";
     return {};

@@ -6,6 +6,7 @@
 // Optional real check (not part of `make test`: it reads the whole disc): B3_TEST_ISO=<the retail .iso> and
 // B3_TEST_ISO_DIR=<the extracted disc folder>: every file of the folder is in the image with the same bytes.
 #include "b3asset/discfs.h"
+#include "b3asset/eu_program.h"
 #include "b3asset/language.h"   // 1.0.1: language packs on a disc folder
 #include "test.h"
 #include "chd_writer.h"   // chd1
@@ -954,6 +955,76 @@ TEST(language_table_in_us_ids) {
     std::vector<std::uint8_t> cut = i25::table(pal);
     cut.resize(0x40);
     CHECK(!L::us_order(cut, L::kUsGlobalCount, out));
+}
+
+// The European disc read as the US one (b3asset/eu_program.h). The map itself, and that nothing else is taken for that
+// disc; with $B3_TEST_EU_DISC (SLES-52584's image or folder, a translated copy too; game data: never in the repo) the
+// three files made from it.
+TEST(european_disc_as_the_us_one) {
+    namespace eu = b3asset::eu_program;
+    std::uint32_t end = eu::kBase;
+    for (const eu::Segment& s : eu::kSegments) {
+        CHECK(s.begin >= end && s.begin < s.end);
+        CHECK(s.end + s.delta <= eu::kBase + eu::kEuFileBytes);
+        end = s.end;
+    }
+    CHECK(end == eu::kBase + eu::kUsFileBytes);
+    std::uint32_t words = 0, last = 0;
+    bool inside = true, ordered = true;
+    for (const eu::Pointers& r : eu::kPointers)
+        for (std::uint32_t k = 0; k < r.count; ++k, ++words) {
+            const std::uint32_t at = r.at + k * r.stride;
+            ordered = ordered && at >= last;
+            last = at + 4;
+            bool in = false;
+            for (const eu::Segment& s : eu::kSegments) in = in || (at >= s.begin && at + 4 <= s.end);
+            inside = inside && in;
+        }
+    CHECK(words == 4844 && inside && ordered);
+
+    const auto write = [](const fs::path& p, const std::vector<std::uint8_t>& d) {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
+    };
+    // a program of the right name, size and headers, but another one: refused, and the disc has no US names
+    std::vector<std::uint8_t> other = pattern(5, eu::kEuSize), us;
+    std::memcpy(other.data(), "\x7f" "ELF", 4);
+    le32(&other[0x1C], eu::kProgramHeader);
+    const std::uint32_t ph[] = {1, eu::kFileOffset, eu::kBase, eu::kBase, eu::kEuFileBytes, eu::kEuFileBytes + 0x1000};
+    for (std::size_t k = 0; k < std::size(ph); ++k) le32(&other[eu::kProgramHeader + 4 * k], ph[k]);
+    CHECK(!eu::to_us(other, us) && us.empty() && !eu::to_us({}, us) && !eu::converted(other) && !eu::accepted(other, 0));
+    const fs::path root = kDir / "european";
+    write(root / "SLES_525.84", other);
+    write(root / "DATA" / "GLOBALEN.BIN", pattern(6, 100));
+    write(root / "DATA" / "HEADEN.BIN", pattern(7, 100));
+    for (const char* name : {"SLUS_210.50", "DATA/GLOBALUS.BIN", "DATA/HEADUS.BIN"}) {
+        CHECK(disc::resolve_ci(root, name).empty() && !disc::is_file(root / name) && !disc::exists(root / name) && disc::file_size(root / name) == -1);
+        std::vector<std::uint8_t> d;
+        CHECK(!disc::read_file(root / name, d));
+    }
+    CHECK(disc::list_dir(root).size() == 2 && disc::list_dir(root / "DATA").size() == 2);
+
+    const char* disc_path = std::getenv("B3_TEST_EU_DISC");
+    if (!disc_path) {
+        std::printf("  (no B3_TEST_EU_DISC: skipped the disc's checks)\n");
+        return;
+    }
+    const fs::path d = disc_path;
+    std::vector<std::uint8_t> program, global, head, english;
+    CHECK(disc::read_file(disc::resolve_ci(d, "slus_210.50"), program) && eu::converted(program));
+    CHECK(disc::read_file(d / "SLUS_210.50", us) && us == program && disc::file_size(d / "SLUS_210.50") == std::int64_t(b3port::kRetailProgramSize));
+    CHECK(eu::accepted(program, 0) == &eu::kConverted);
+    CHECK(disc::read_file(disc::resolve_ci(d, "DATA\\GLOBALUS.BIN"), global) && global.size() > 16 && eu::word(&global[8]) == b3asset::language::kUsGlobalCount);
+    CHECK(disc::read_file(disc::resolve_ci(d, "DATA/HEADUS.BIN"), head) && disc::read_file(disc::resolve_ci(d, "DATA/HEADEN.BIN"), english) && head == english);
+    int named = 0;
+    for (const disc::Entry& e : disc::list_dir(d)) named += e.name == "SLUS_210.50" && !e.dir;
+    for (const disc::Entry& e : disc::list_dir(disc::resolve_ci(d, "DATA"))) named += e.name == "GLOBALUS.BIN" || e.name == "HEADUS.BIN";
+    CHECK(named == 3);
+    // one address of the program changed: not this program
+    std::vector<std::uint8_t> eu_file;
+    CHECK(disc::read_file(disc::resolve_ci(d, eu::kName), eu_file) && eu::to_us(eu_file, us));
+    eu_file[eu::kFileOffset + (eu::kPointers[0].at + eu::kSegments[0].delta - eu::kBase)] ^= 4;
+    CHECK(!eu::to_us(eu_file, us));
 }
 
 TEST_MAIN("test_discfs")

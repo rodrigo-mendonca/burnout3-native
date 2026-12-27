@@ -428,8 +428,8 @@ PC parts (renderer, sound, input, saves) are written for the PC.
 <br>
 
 Your own copy of Burnout 3: Takedown for the PS2, the North American release (NTSC-U, SLUS-21050), as a disc image
-(`.iso`, `.bin` or `.chd`) or as the disc's files in a folder. Other regions do not run, but if you also own a European
-disc, **IMPORT LANGUAGES** (Settings > GAME > LANGUAGE AND UNITS, in the launcher) copies its languages into the US game. We don't supply the
+(`.iso`, `.bin` or `.chd`) or as the disc's files in a folder. The European release SLES-52584 (English, Spanish, Dutch,
+Swedish) runs too; other regions do not. If you own a European disc, **IMPORT LANGUAGES** (Settings > GAME > LANGUAGE AND UNITS, in the launcher) copies its languages into the US game. We don't supply the
 ISO or any game files; the [player guide](docs/PLAYING.md#2-making-a-disc-image-of-your-own-disc) shows how to make an
 image of your own disc.
 </details>

@@ -12,6 +12,8 @@
 // is on the first data track.
 #include "b3port/spawn.h"   // spawnsafe
 #include "b3asset/discfs.h"
+#include "b3asset/eu_program.h"
+#include "b3asset/language.h"
 #include "b3port/fileio.h"   // fsrobust: image names as UTF-8
 
 #include "../native/third_party/libchdr/include/libchdr/chd.h"
@@ -789,11 +791,63 @@ Loc locate(const fs::path& p, bool root_as_dir) {
     return out;
 }
 
+fs::path resolve_disc(const fs::path& dir, const std::vector<std::string>& comps);
+
+// ---- the European disc read as the US one (discfs.h, "The European disc") ----
+struct UsName { const char* folder; const char* name; };
+constexpr UsName kUsNames[] = {{"", "SLUS_210.50"}, {"DATA", "GLOBALUS.BIN"}, {"DATA", "HEADUS.BIN"}};
+
+bool read_resolved(const fs::path& root, const std::vector<std::string>& comps, std::vector<std::uint8_t>& out) {
+    const fs::path p = resolve_disc(root, comps);
+    return !p.empty() && read_file(p, out);
+}
+
+// The disc root `p` would be below as one of kUsNames; empty: `p` has none of those names
+fs::path us_name_root(const fs::path& p, const UsName*& which) {
+    const std::string name = u8(p.filename());
+    for (const UsName& n : kUsNames) {
+        if (!ieq(name, n.name)) continue;
+        const fs::path dir = p.parent_path();
+        if (*n.folder && !ieq(u8(dir.filename()), n.folder)) return {};
+        which = &n;
+        return *n.folder ? dir.parent_path() : dir;
+    }
+    return {};
+}
+
+using Bytes = std::shared_ptr<const std::vector<std::uint8_t>>;
+// The US-named file `p` made from the European disc's own; null: `p` is none of kUsNames, the disc has a US program,
+// or it is not the European disc the port knows. (Only asked for a path that is not there.) Made once per disc.
+Bytes european_file(const fs::path& p) {
+    const UsName* which = nullptr;
+    const fs::path root = us_name_root(p, which);
+    if (root.empty()) return nullptr;
+    struct Made { Bytes program, global, head; };
+    static std::mutex m;
+    static std::map<std::string, Made> made;
+    std::lock_guard<std::mutex> l(m);
+    const std::string key = normal(root);
+    auto it = made.find(key);
+    if (it == made.end()) {
+        if (!resolve_disc(root, {kUsNames[0].name}).empty()) return nullptr;   // a US disc: its files only
+        std::vector<std::uint8_t> eu, us, pal, global, head;
+        if (!read_resolved(root, {eu_program::kName}, eu) || !eu_program::to_us(eu, us)) return nullptr;
+        if (!read_resolved(root, {"DATA", "GLOBALEN.BIN"}, pal) || !language::us_order(pal, language::kUsGlobalCount, global) ||
+            !read_resolved(root, {"DATA", "HEADEN.BIN"}, head))
+            return nullptr;
+        const auto keep = [](std::vector<std::uint8_t>& v) { return std::make_shared<const std::vector<std::uint8_t>>(std::move(v)); };
+        it = made.emplace(key, Made{keep(us), keep(global), keep(head)}).first;
+    }
+    const Made& f = it->second;
+    return which == &kUsNames[0] ? f.program : which == &kUsNames[1] ? f.global : f.head;
+}
+
 }  // namespace
 
 // ---- files ----
 struct File::Impl {
     std::string name;
+    Bytes bytes;                                                        // european_file(), or
     std::unique_ptr<HostFile> host;                                     // a host file, or
     std::shared_ptr<const Image> img;                                   // a file in this image
     std::vector<std::pair<std::uint32_t, std::uint32_t>> extents;       // (its LBA, bytes)
@@ -824,6 +878,8 @@ bool File::open(const fs::path& path) {
         f->img = l.img;
         f->extents = n.extents;
         f->size = n.size;
+    } else if ((f->bytes = european_file(path))) {
+        f->size = f->bytes->size();
     } else {
         return false;
     }
@@ -841,6 +897,10 @@ std::int64_t File::read_at(std::uint64_t offset, void* dst, std::size_t n) const
     if (offset >= f.size) return 0;
     n = static_cast<std::size_t>(std::min<std::uint64_t>(n, f.size - offset));
     if (f.host) return f.host->read(offset, dst, n);
+    if (f.bytes) {
+        std::memcpy(dst, f.bytes->data() + offset, n);
+        return static_cast<std::int64_t>(n);
+    }
     std::size_t got = 0;
     std::uint64_t base = 0;   // the file offset where the extent starts
     for (const auto& [lba, bytes] : f.extents) {
@@ -874,7 +934,7 @@ std::string image_error(const fs::path& path) {
     const auto it = g_chd_errors.find(normal(path));
     return it == g_chd_errors.end() ? std::string() : "The CHD image " + path.string() + " cannot be read: " + it->second + ".";
 }
-bool exists(const fs::path& path) { return overlay_file(path) || overlay_dir(path) || locate(path, false).kind != Loc::kNone; }
+bool exists(const fs::path& path) { return overlay_file(path) || overlay_dir(path) || locate(path, false).kind != Loc::kNone || european_file(path); }
 bool is_dir(const fs::path& path) {
     if (overlay_file(path)) return false;
     if (overlay_dir(path)) return true;
@@ -888,7 +948,8 @@ bool is_file(const fs::path& path) {
     const Loc l = locate(path, false);
     std::error_code ec;
     if (l.kind == Loc::kHost) return fs::is_regular_file(path, ec);
-    return l.kind == Loc::kImage && !l.img->nodes[l.node].dir;
+    if (l.kind == Loc::kNone) return european_file(path) != nullptr;
+    return !l.img->nodes[l.node].dir;
 }
 std::int64_t file_size(const fs::path& path) {
     if (const fs::path* mod = overlay_file(path)) {
@@ -898,8 +959,12 @@ std::int64_t file_size(const fs::path& path) {
     }
     const Loc l = locate(path, false);
     if (l.kind == Loc::kImage) return l.img->nodes[l.node].dir ? -1 : static_cast<std::int64_t>(l.img->nodes[l.node].size);
+    if (l.kind == Loc::kNone) {
+        const Bytes b = european_file(path);
+        return b ? static_cast<std::int64_t>(b->size()) : -1;
+    }
     std::error_code ec;
-    if (l.kind != Loc::kHost || !fs::is_regular_file(path, ec)) return -1;
+    if (!fs::is_regular_file(path, ec)) return -1;
     const auto n = fs::file_size(path, ec);
     return ec ? -1 : static_cast<std::int64_t>(n);
 }
@@ -927,6 +992,11 @@ std::vector<Entry> list_dir(const fs::path& dir) {
             out.push_back({it->path().filename().string(), it->path(), it->is_directory(e2)});
         }
     }
+    if (l.kind != Loc::kNone)   // the US names a European disc answers to
+        for (const UsName& n : kUsNames)
+            if ((!*n.folder || ieq(u8(dir.filename()), n.folder)) &&
+                std::none_of(out.begin(), out.end(), [&](const Entry& e) { return ieq(e.name, n.name); }) && european_file(dir / n.name))
+                out.push_back({n.name, dir / n.name, false});
     std::string key;
     if (const OverlayState* o = overlay_key(dir, key)) {   // the names only a mod has
         const auto k = o->kids.find(key);
@@ -938,10 +1008,6 @@ std::vector<Entry> list_dir(const fs::path& dir) {
     return out;
 }
 
-namespace {
-fs::path resolve_disc(const fs::path& dir, const std::vector<std::string>& comps);
-}
-
 fs::path resolve_ci(const fs::path& dir, const std::string& relative) {
     const std::vector<std::string> comps = split(relative);
     for (const std::string& c : comps)
@@ -951,6 +1017,13 @@ fs::path resolve_ci(const fs::path& dir, const std::string& relative) {
         fs::path cand = dir;
         for (const std::string& c : comps) cand /= from_u8(c);
         if (overlay_file(cand) || overlay_dir(cand)) r = cand;
+    }
+    if (r.empty() && !comps.empty()) {
+        // a European disc's US names: the folder as the disc spells it, the US name in it
+        const fs::path in = comps.size() == 1 ? dir : resolve_disc(dir, {comps.begin(), comps.end() - 1});
+        if (!in.empty())
+            for (const UsName& n : kUsNames)
+                if (ieq(comps.back(), n.name) && european_file(in / n.name)) r = in / n.name;
     }
     return r;
 }
